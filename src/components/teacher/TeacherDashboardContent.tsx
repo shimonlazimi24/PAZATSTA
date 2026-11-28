@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { TeacherHomeLessons } from "@/components/teacher/TeacherHomeLessons";
 import { PendingApprovalsBlock } from "@/components/teacher/PendingApprovalsBlock";
 import { TeacherAssignmentsBlock } from "@/components/teacher/TeacherAssignmentsBlock";
+import { SwapRequestsBlock } from "@/components/teacher/SwapRequestsBlock";
 import { RatingsBlock } from "@/components/ratings/RatingsBlock";
 
 export function TeacherDashboardContent() {
@@ -25,6 +26,8 @@ export function TeacherDashboardContent() {
       </header>
 
       <PendingApprovalsBlock />
+
+      <SwapRequestsBlock />
 
       <TeacherAssignmentsBlock />
 

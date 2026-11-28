@@ -145,6 +145,8 @@ export async function PATCH(
         where: { id: lessonId },
         data: { date: newDate, startTime, endTime },
       });
+      // The other teacher was asked about the old time, so an open swap request no longer applies.
+      await tx.lessonSwapRequest.updateMany({ where: { lessonId, status: "pending" }, data: { status: "expired", respondedAt: new Date() } });
     });
 
     // Nobody was told the lesson had moved. Notify the people who show up for it.

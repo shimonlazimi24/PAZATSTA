@@ -8,6 +8,8 @@ import { addToCalendar } from "@/lib/calendar";
 import { isLessonStarted } from "@/lib/dates";
 import { formatLessonDate } from "@/lib/lesson-utils";
 import { RescheduleLessonModal } from "./RescheduleLessonModal";
+import { SwapLessonControl, type OutgoingSwap } from "./SwapLessonControl";
+import { apiJson } from "@/lib/api";
 import type { DisplayLesson } from "@/types";
 import { isPhoneOnlyEmail } from "@/lib/phone-only";
 
@@ -28,9 +30,18 @@ export function TeacherHomeLessons() {
   const [notHeldId, setNotHeldId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [rescheduleLesson, setRescheduleLesson] = useState<Lesson | null>(null);
+  const [swaps, setSwaps] = useState<Record<string, OutgoingSwap>>({});
+  const [swapLessonId, setSwapLessonId] = useState<string | null>(null);
   const retryingRef = useRef(false);
 
+  function loadSwaps() {
+    apiJson<{ outgoing: OutgoingSwap[] }>("/api/teacher/swaps").then((r) => {
+      if (r.ok) setSwaps(Object.fromEntries(r.data.outgoing.map((o) => [o.lessonId, o])));
+    });
+  }
+
   function load(retryCount = 0) {
+    if (retryCount === 0) loadSwaps();
     setLoading(true);
     setLoadError(null);
     const maxRetries = 2;
@@ -301,6 +312,15 @@ export function TeacherHomeLessons() {
                           שינוי מועד
                         </button>
                       )}
+                      {l.status === "scheduled" && !l.workshopId && !isLessonStarted(l.date, l.startTime) && !swaps[l.id] && swapLessonId !== l.id && (
+                        <button
+                          type="button"
+                          onClick={() => setSwapLessonId(l.id)}
+                          className="text-sm text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:underline"
+                        >
+                          העברה למורה אחר
+                        </button>
+                      )}
                       {l.status === "scheduled" && !isLessonStarted(l.date, l.startTime) && (
                         <button
                           type="button"
@@ -332,6 +352,17 @@ export function TeacherHomeLessons() {
                       )}
                     </div>
                   </div>
+                  {l.status === "scheduled" && !l.workshopId && !isLessonStarted(l.date, l.startTime) && (swaps[l.id] || swapLessonId === l.id) && (
+                    <SwapLessonControl
+                      lessonId={l.id}
+                      pending={swaps[l.id] ?? null}
+                      onClose={() => setSwapLessonId(null)}
+                      onChanged={() => {
+                        setSwapLessonId(null);
+                        loadSwaps();
+                      }}
+                    />
+                  )}
                 </li>
                 </Fragment>
               );

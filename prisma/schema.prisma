@@ -569,3 +569,21 @@ model RatingUpload {
 
   @@index([teacherId, createdAt])
 }
+
+/// A teacher asks another teacher to take over a private lesson. The lesson
+/// moves only when the other teacher accepts.
+model LessonSwapRequest {
+  id            String    @id @default(cuid())
+  lessonId      String
+  fromTeacherId String
+  toTeacherId   String
+  /// "pending" | "accepted" | "declined" | "canceled" | "expired"
+  status        String    @default("pending")
+  createdAt     DateTime  @default(now())
+  respondedAt   DateTime?
+
+  // A partial unique index in SQL keeps one pending request per lesson.
+  @@index([toTeacherId, status])
+  @@index([fromTeacherId, status])
+  @@index([lessonId])
+}
