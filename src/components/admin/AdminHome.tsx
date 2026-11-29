@@ -45,7 +45,7 @@ async function loadAttention() {
   // Missing reports older than this are no longer worth chasing on the home screen.
   const reportLookback = asLessonDate(addDaysYYYYMMDD(today, -90));
   const [reportsToApprove, unstaffedDays, nextMonthLessons, teachers, pastGroup, frontalNoReport] = await Promise.all([
-    prisma.frontalDayReport.count({ where: { status: "submitted" } }),
+    prisma.frontalDay.count({ where: { status: "open", closedAt: null, summarySentAt: null, reports: { some: { status: { not: "returned" } } } } }),
     prisma.frontalDay.count({ where: { status: "open", date: { gte: todayDate, lte: frontalHorizon }, signups: { none: {} } } }),
     prisma.groupLesson.findMany({ where: { status: "open", date: { gte: nmStart, lt: nmEnd } }, select: { signups: { select: { teacherId: true } } } }),
     prisma.user.count({ where: { role: "teacher" } }),
@@ -53,7 +53,7 @@ async function loadAttention() {
       where: { status: "open", date: { lt: todayDate, gte: reportLookback }, signups: { some: {} } },
       select: { signups: { select: { teacherId: true } }, reports: { select: { teacherId: true } } },
     }),
-    prisma.frontalDay.count({ where: { status: "open", date: { lt: todayDate, gte: reportLookback }, signups: { some: {} }, report: null } }),
+    prisma.frontalDay.count({ where: { status: "open", date: { lt: todayDate, gte: reportLookback }, signups: { some: {} }, reports: { none: {} }, closedAt: null } }),
   ]);
   // A group lesson is missing a report while any teacher who taught it has not sent one.
   const groupNoReport = pastGroup.filter((l) => {
@@ -218,7 +218,7 @@ export async function AdminHome() {
             <AttentionRow
               count={data.reportsToApprove}
               title="דוחות סיום של ימים פרונטליים לאישור"
-              detail="אחרי האישור הדוח נשלח אוטומטית אל בית הספר או המקום."
+              detail="הדוחות של המורים מתאחדים לסיכום אחד. אחרי האישור הוא נשלח אל בית הספר או המקום."
               href="/admin/frontal-days"
               action="לימים הפרונטליים"
             />

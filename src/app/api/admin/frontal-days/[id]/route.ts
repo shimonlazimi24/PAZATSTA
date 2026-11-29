@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireAdmin } from "@/lib/admin-api";
 import { firstZodMessage, hebrewDateLabel, lessonDateFromStr, lessonDateStr } from "@/lib/group-lessons-server";
-import { FrontalDayInput, TemplatesInput } from "@/lib/frontal-days-server";
+import { FrontalDayInput, TemplatesInput, dayReportView } from "@/lib/frontal-days-server";
 import { sendNotice } from "@/lib/email";
 import { todayIsraelYYYYMMDD } from "@/lib/dates";
 
@@ -12,12 +12,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireAdmin();
   if ("error" in auth) return auth.error;
   const { id } = await params;
-  const day = await prisma.frontalDay.findUnique({ where: { id }, include: { signups: { orderBy: { createdAt: "asc" } }, report: true } });
+  const day = await prisma.frontalDay.findUnique({ where: { id }, include: { signups: { orderBy: { createdAt: "asc" } }, reports: true } });
   if (!day) return NextResponse.json({ error: "היום לא נמצא" }, { status: 404 });
-  const ids = Array.from(new Set([...day.signups.map((s) => s.teacherId), ...(day.report ? [day.report.teacherId] : [])]));
+  const ids = Array.from(new Set([...day.signups.map((s) => s.teacherId), ...day.reports.map((r) => r.teacherId)]));
   const users = await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, email: true, phone: true } });
   const userOf = new Map(users.map((u) => [u.id, u]));
-  const { signups, report, date, ...rest } = day;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { signups, reports, date, summaryAnswers, ...rest } = day;
   return NextResponse.json(
     {
       ...rest,
@@ -28,16 +29,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
         phone: userOf.get(s.teacherId)?.phone ?? "",
         checklistDone: s.checklistDone.filter((item) => day.checklist.includes(item)),
       })),
-      report: report
-        ? {
-            teacherName: userOf.get(report.teacherId)?.name || userOf.get(report.teacherId)?.email || "—",
-            answers: report.answers,
-            status: report.status,
-            adminNote: report.adminNote,
-            submittedAt: report.submittedAt,
-            sentToRecipientAt: report.sentToRecipientAt,
-          }
-        : null,
+      report: dayReportView(day, (t) => userOf.get(t)?.name || userOf.get(t)?.email || "—"),
     },
     { headers: { "Cache-Control": "no-store" } }
   );

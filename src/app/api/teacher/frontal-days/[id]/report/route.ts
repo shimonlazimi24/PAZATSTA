@@ -9,8 +9,9 @@ import { hebrewDateLabel, lessonDateStr } from "@/lib/group-lessons-server";
 import { sendNotice } from "@/lib/email";
 
 /**
- * The closing report: one per day, by a registered teacher, from the day itself.
- * A report the admin returned can be fixed and sent again; an approved one is final.
+ * The closing report: every registered teacher files their own, from the day
+ * itself. The admin merges them into one summary for the school. A report the
+ * admin returned can be fixed and sent again.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireTeacher();
@@ -19,14 +20,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const me = auth.user;
   const day = await prisma.frontalDay.findUnique({
     where: { id },
-    include: { signups: { where: { teacherId: me.id }, select: { id: true } }, report: true },
+    include: { signups: { select: { teacherId: true } }, reports: true },
   });
-  if (!day || day.signups.length === 0) return NextResponse.json({ error: "רק מורה שרשום ליום יכול להגיש דוח" }, { status: 403 });
+  if (!day || !day.signups.some((s) => s.teacherId === me.id)) return NextResponse.json({ error: "רק מורה שרשום ליום יכול להגיש דוח" }, { status: 403 });
   if (day.status !== "open") return NextResponse.json({ error: "היום בוטל" }, { status: 409 });
-  if (day.closedAt && !day.report) return NextResponse.json({ error: "היום נסגר, ואין צורך בדוח" }, { status: 409 });
+  const mine = day.reports.find((r) => r.teacherId === me.id);
+  if (day.closedAt && !mine) return NextResponse.json({ error: "היום נסגר, ואין צורך בדוח" }, { status: 409 });
+  if (day.summarySentAt && !mine) return NextResponse.json({ error: "סיכום היום כבר נשלח, ואין צורך בדוח" }, { status: 409 });
   if (lessonDateStr(day.date) > todayIsraelYYYYMMDD()) return NextResponse.json({ error: "אפשר להגיש את הדוח מיום הפעילות" }, { status: 409 });
-  if (day.report && day.report.teacherId !== me.id) return NextResponse.json({ error: "מורה אחר כבר הגיש את הדוח של היום" }, { status: 409 });
-  if (day.report && day.report.status !== "returned") return NextResponse.json({ error: "הדוח כבר הוגש" }, { status: 409 });
+  if (mine && mine.status !== "returned") return NextResponse.json({ error: "הדוח שלך כבר הוגש" }, { status: 409 });
 
   const fields = await prisma.frontalReportField.findMany({ where: { active: true, form: "report" }, orderBy: { sortOrder: "asc" } });
   const body = (await req.json().catch(() => null)) as { answers?: Record<string, unknown> } | null;
@@ -41,18 +43,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   ] as unknown as Prisma.InputJsonValue;
 
   try {
-    if (day.report) {
+    if (mine) {
       await prisma.frontalDayReport.update({
-        where: { id: day.report.id },
-        // A fresh submission: the earlier approval and sending no longer apply.
-        data: { answers, status: "submitted", submittedAt: new Date(), approvedAt: null, sentToRecipientAt: null, adminNote: "" },
+        where: { id: mine.id },
+        data: { answers, status: "submitted", submittedAt: new Date(), adminNote: "" },
       });
     } else {
       await prisma.frontalDayReport.create({ data: { dayId: id, teacherId: me.id, answers } });
     }
   } catch (e) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-      return NextResponse.json({ error: "מורה אחר הגיש את הדוח באותו רגע" }, { status: 409 });
+      return NextResponse.json({ error: "הדוח שלך כבר הוגש" }, { status: 409 });
     }
     throw e;
   }
@@ -63,7 +64,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     admins,
     `דוח סיום ממתין לאישור: ${day.title}`,
     "דוח סיום ממתין לאישור",
-    [`${me.name || me.email} הגיש/ה את דוח הסיום של היום הפרונטלי ב${day.title}, ${hebrewDateLabel(day.date)}.`, "אחרי האישור הדוח נשלח אוטומטית אל המקום."],
+    [
+      `${me.name || me.email} הגיש/ה דוח סיום ליום הפרונטלי ב${day.title}, ${hebrewDateLabel(day.date)}.`,
+      `עד עכשיו הגישו ${new Set([...day.reports.filter((r) => r.status !== "returned").map((r) => r.teacherId), me.id]).size} מתוך ${day.signups.length} המורים הרשומים.`,
+      "הדוחות מתאחדים לסיכום אחד. הוא נשלח אל המקום רק אחרי שתאשרו אותו.",
+    ],
     { label: "לאישור הדוח", path: `/admin/frontal-days/${day.id}` }
   ).catch((e) => console.error("[frontal report] admin email failed", e));
 

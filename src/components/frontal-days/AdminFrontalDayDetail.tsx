@@ -24,6 +24,11 @@ type Detail = FrontalDayValues & {
     status: "submitted" | "returned" | "approved";
     adminNote: string;
     sentToRecipientAt: string | null;
+    edited: boolean;
+    stale: boolean;
+    reportsIn: number;
+    missing: string[];
+    teacherReports: { id: string; teacherName: string; status: string; adminNote: string; answers: { label: string; value: string; internal?: boolean }[] }[];
   } | null;
 };
 type Teacher = { id: string; name: string | null; email: string };
@@ -99,6 +104,7 @@ export function AdminFrontalDayDetail({ id }: { id: string }) {
   const [tpl, setTpl] = useState<{ messageTemplate: string; reminderTemplate: string; checklist: string[] } | null>(null);
   const [tplSaved, setTplSaved] = useState(false);
   const [returnNote, setReturnNote] = useState("");
+  const [returnFor, setReturnFor] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ value: string; internal: boolean }[] | null>(null);
   const [includeSurvey, setIncludeSurvey] = useState(true);
 
@@ -231,9 +237,19 @@ export function AdminFrontalDayDetail({ id }: { id: string }) {
       {day.report && (
         <section id="report" className={`${card} scroll-mt-6 ${day.report.status === "submitted" ? "border-amber-300" : ""}`} aria-labelledby="report-h">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 id="report-h" className="text-lg font-semibold">דוח סיום</h3>
-            <p className="text-sm text-[var(--color-text-muted)]">הוגש על ידי {day.report.teacherName}</p>
+            <h3 id="report-h" className="text-lg font-semibold">סיכום היום</h3>
+            <p className="text-sm text-[var(--color-text-muted)]">
+              {day.report.teacherReports.length > 1 ? "סיכום אחד מהדוחות של" : "הוגש על ידי"} {day.report.teacherName}
+            </p>
           </div>
+          {day.report.missing.length > 0 && day.report.status !== "approved" && (
+            <p className="mt-2 text-sm text-amber-800">עוד לא הגישו דוח: {day.report.missing.join(", ")}. אפשר לחכות להם או לשלוח בלעדיהם.</p>
+          )}
+          {day.report.stale && day.report.status !== "approved" && (
+            <p className="mt-2 rounded-[var(--radius-input)] bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              התקבל דוח חדש ממורה אחרי ששמרתם את הנוסח, והוא עוד לא בסיכום. אפשר להוסיף ממנו ידנית, או ללחוץ למטה על בנייה מחדש מהדוחות.
+            </p>
+          )}
           {draft ? (
             <div className="mt-4 space-y-4">
               <p className="text-sm text-[var(--color-text-muted)]">עורכים את הנוסח שיישלח. השאלות נשארות כמו שהן.</p>
@@ -300,10 +316,23 @@ export function AdminFrontalDayDetail({ id }: { id: string }) {
                   עריכת הסיכום
                 </button>
               )}
+              {day.report.edited && day.report.status === "submitted" && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="ms-2 mt-3 inline-flex min-h-[44px] items-center rounded-[var(--radius-input)] px-3 text-sm text-[var(--color-text-muted)] underline hover:text-[var(--color-text)] disabled:opacity-50"
+                  onClick={() => {
+                    if (!confirm("לבנות את הסיכום מחדש מהדוחות של המורים? הנוסח ששמרתם יימחק.")) return;
+                    act(() => apiJson(`/api/admin/frontal-days/${id}/report`, json("PATCH", { action: "rebuild" })), "הסיכום נבנה מחדש מהדוחות.");
+                  }}
+                >
+                  בנייה מחדש מהדוחות
+                </button>
+              )}
             </>
           )}
           {!draft && day.report.status === "returned" && (
-            <p className="mt-4 text-sm text-amber-800">הדוח הוחזר למורה לתיקון: {day.report.adminNote}</p>
+            <p className="mt-4 text-sm text-amber-800">הדוח הוחזר למורה לתיקון, ועוד לא הוגש מחדש.</p>
           )}
           {!draft && day.report.status !== "returned" && (
             <div className="mt-5 space-y-3 border-t border-[var(--color-border)] pt-4">
@@ -330,7 +359,7 @@ export function AdminFrontalDayDetail({ id }: { id: string }) {
                       if (!confirm(`${again ? "לשלוח שוב" : "לאשר ולשלוח"} את הסיכום אל ${day.recipientEmail}?`)) return;
                       act(
                         () => apiJson(`/api/admin/frontal-days/${id}/report`, json("PATCH", { action: again ? "resend" : "approve", includeSurvey })),
-                        again ? "הסיכום נשלח שוב." : "הדוח אושר ונשלח."
+                        again ? "הסיכום נשלח שוב." : "הסיכום אושר ונשלח."
                       );
                     }}
                   >
@@ -340,32 +369,78 @@ export function AdminFrontalDayDetail({ id }: { id: string }) {
               ) : (
                 <p className="text-sm text-amber-800">כדי לשלוח את הדוח, הוסיפו בפרטי היום את האימייל של מקבל הדוח.</p>
               )}
-              {day.report.status === "submitted" && (
-                <div className="space-y-2 border-t border-[var(--color-border)] pt-4">
-                  <label htmlFor="return-note" className="block text-sm font-semibold text-[var(--color-text)]">משהו חסר בדוח? החזירו אותו למורה לתיקון</label>
-                  <p className="text-xs text-[var(--color-text-muted)]">
-                    כתבו מה לתקן. המורה יקבל מייל עם ההערה, והדוח ייפתח אצלו שוב עם התשובות שכבר מילא. שום דבר לא נשלח לבית הספר עד שהמורה יגיש מחדש ותאשרו.
-                  </p>
-                  <div className="flex flex-col gap-2 sm:flex-row">
-                    <input id="return-note" value={returnNote} onChange={(e) => setReturnNote(e.target.value)} placeholder="למשל: חסר פירוט על בעיות המשמעת" className="min-h-[44px] flex-1 rounded-[var(--radius-input)] border border-[var(--color-border)] px-3" />
-                    <button
-                      type="button"
-                      disabled={busy || !returnNote.trim()}
-                      className={secondary}
-                      onClick={() => act(() => apiJson(`/api/admin/frontal-days/${id}/report`, json("PATCH", { action: "return", note: returnNote })), "הדוח הוחזר למורה.").then((ok) => ok && setReturnNote(""))}
-                    >
-                      החזרה למורה
-                    </button>
-                  </div>
-                </div>
-              )}
+            </div>
+          )}
+          {!draft && (
+            <div className="mt-5 border-t border-[var(--color-border)] pt-4">
+              <h4 className="text-sm font-semibold text-[var(--color-text)]">הדוחות של המורים ({day.report.teacherReports.length})</h4>
+              <p className="text-xs text-[var(--color-text-muted)]">כל מורה ממלא דוח משלו. כאן רואים כל דוח כמו שהוגש, ואפשר להחזיר אותו למורה לתיקון.</p>
+              <ul className="mt-2 space-y-2">
+                {day.report.teacherReports.map((r) => (
+                  <li key={r.id} className="rounded-[var(--radius-input)] border border-[var(--color-border)]">
+                    <details>
+                      <summary className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 px-3 text-sm font-medium">
+                        <span>{r.teacherName}</span>
+                        <span className={`font-normal ${r.status === "returned" ? "text-amber-800" : "text-[var(--color-text-muted)]"}`}>
+                          {r.status === "returned" ? "הוחזר לתיקון" : "הוגש"}
+                        </span>
+                      </summary>
+                      <div className="space-y-3 border-t border-[var(--color-border)] px-3 py-3">
+                        {r.status === "returned" && <p className="text-sm text-amber-800">הוחזר למורה עם ההערה: {r.adminNote}</p>}
+                        <dl className="space-y-2">
+                          {r.answers
+                            .filter((a) => a.value?.trim())
+                            .map((a) => (
+                              <div key={a.label}>
+                                <dt className="text-xs text-[var(--color-text-muted)]">{a.label}</dt>
+                                <dd className="whitespace-pre-wrap text-sm">{a.value}</dd>
+                              </div>
+                            ))}
+                        </dl>
+                        {r.status !== "returned" && day.report!.status !== "approved" && (
+                          returnFor === r.id ? (
+                            <div className="space-y-2">
+                              <label htmlFor={`return-${r.id}`} className="block text-sm font-medium">מה לתקן?</label>
+                              <p className="text-xs text-[var(--color-text-muted)]">
+                                המורה יקבל מייל עם ההערה, והדוח ייפתח אצלו שוב עם התשובות שכבר מילא. עד שיגיש מחדש, הדוח שלו לא נכלל בסיכום.
+                              </p>
+                              <div className="flex flex-col gap-2 sm:flex-row">
+                                <input id={`return-${r.id}`} value={returnNote} onChange={(e) => setReturnNote(e.target.value)} placeholder="למשל: חסר פירוט על בעיות המשמעת" className="min-h-[44px] flex-1 rounded-[var(--radius-input)] border border-[var(--color-border)] px-3" />
+                                <button
+                                  type="button"
+                                  disabled={busy || !returnNote.trim()}
+                                  className={secondary}
+                                  onClick={() =>
+                                    act(() => apiJson(`/api/admin/frontal-days/${id}/report`, json("PATCH", { action: "return", reportId: r.id, note: returnNote })), "הדוח הוחזר למורה.").then((ok) => {
+                                      if (ok) {
+                                        setReturnNote("");
+                                        setReturnFor(null);
+                                      }
+                                    })
+                                  }
+                                >
+                                  החזרה למורה
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <button type="button" className="text-sm text-[var(--color-text-muted)] underline hover:text-[var(--color-text)]" onClick={() => { setReturnFor(r.id); setReturnNote(""); }}>
+                              החזרה למורה לתיקון
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </details>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
         </section>
       )}
       {past && !day.report && !canceled && !day.closedAt && (
         <p className={`${card} text-amber-800`}>
-          היום עבר ועוד לא הוגש דוח סיום. אחד המורים הרשומים ממלא אותו מהאזור האישי. אם לא צריך דוח, סגרו את היום בכפתור למעלה.
+          היום עבר ועוד לא הוגש דוח סיום. כל מורה רשום ממלא דוח משלו מהאזור האישי, והדוחות מתאחדים כאן לסיכום אחד. אם לא צריך דוח, סגרו את היום בכפתור למעלה.
         </p>
       )}
 

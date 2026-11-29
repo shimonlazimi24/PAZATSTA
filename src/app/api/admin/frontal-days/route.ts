@@ -4,7 +4,7 @@ import { requireAdmin, missingTableResponse } from "@/lib/admin-api";
 import { addDaysYYYYMMDD, todayIsraelYYYYMMDD } from "@/lib/dates";
 import { dayStatus, type ReportState } from "@/lib/frontal-days";
 import { firstZodMessage, lessonDateFromStr, lessonDateStr } from "@/lib/group-lessons-server";
-import { FrontalDayInput, getFrontalDefaults } from "@/lib/frontal-days-server";
+import { FrontalDayInput, dayReportView, getFrontalDefaults } from "@/lib/frontal-days-server";
 
 export const dynamic = "force-dynamic";
 
@@ -18,14 +18,15 @@ export async function GET() {
       // Everything upcoming, and the last year of history; the table only ever grows.
       where: { date: { gte: lessonDateFromStr(addDaysYYYYMMDD(today, -365)) } },
       orderBy: { date: "asc" },
-      include: { signups: { select: { teacherId: true } }, report: { select: { status: true, sentToRecipientAt: true, answers: true, teacherId: true } }, _count: { select: { surveyResponses: true } } },
+      include: { signups: { select: { teacherId: true } }, reports: true, _count: { select: { surveyResponses: true } } },
     });
-    const teacherIds = Array.from(new Set(days.flatMap((d) => [...d.signups.map((s) => s.teacherId), ...(d.report ? [d.report.teacherId] : [])])));
+    const teacherIds = Array.from(new Set(days.flatMap((d) => [...d.signups.map((s) => s.teacherId), ...d.reports.map((r) => r.teacherId)])));
     const users = await prisma.user.findMany({ where: { id: { in: teacherIds } }, select: { id: true, name: true, email: true } });
     const nameOf = new Map(users.map((u) => [u.id, u.name || u.email]));
     return NextResponse.json(
       days.map((d) => {
         const date = lessonDateStr(d.date);
+        const report = dayReportView(d, (t) => nameOf.get(t) ?? "—");
         return {
           id: d.id,
           title: d.title,
@@ -42,20 +43,15 @@ export async function GET() {
             todayStr: today,
             teachersNeeded: d.teachersNeeded,
             signedCount: d.signups.length,
-            report: (d.report?.status ?? "none") as ReportState,
-            sentToRecipient: !!d.report?.sentToRecipientAt,
+            report: (report?.status ?? "none") as ReportState,
+            sentToRecipient: !!d.summarySentAt,
+            reportsIn: report?.reportsIn,
             closed: !!d.closedAt,
           }),
           closed: !!d.closedAt,
           past: date < today,
           survey: { count: d._count.surveyResponses, classSize: d.classSize },
-          report: d.report
-            ? {
-                status: d.report.status,
-                teacherName: nameOf.get(d.report.teacherId) ?? "—",
-                answers: Array.isArray(d.report.answers) ? (d.report.answers as { label: string; value: string; internal?: boolean }[]) : [],
-              }
-            : null,
+          report: report ? { status: report.status, teacherName: report.teacherName, answers: report.answers, missing: report.missing } : null,
         };
       }),
       { headers: { "Cache-Control": "no-store" } }

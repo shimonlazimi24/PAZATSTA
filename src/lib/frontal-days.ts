@@ -155,13 +155,18 @@ export function dayStatus(p: {
   sentToRecipient: boolean;
   /** The admin closed the day: nothing more is expected. */
   closed?: boolean;
+  /** How many of the registered teachers filed their report. */
+  reportsIn?: number;
 }): { label: string; tone: DayTone } {
   if (p.status === "canceled") return { label: "בוטל", tone: "muted" };
   const d = daysUntil(p.dateStr, p.todayStr);
   if (d < 0) {
     if (p.closed) return { label: p.report === "approved" && p.sentToRecipient ? "נסגר, הדוח נשלח" : "נסגר", tone: "ok" };
     if (p.report === "approved") return p.sentToRecipient ? { label: "הדוח נשלח", tone: "ok" } : { label: "הדוח אושר, לא נשלח", tone: "warning" };
-    if (p.report === "submitted") return { label: "דוח ממתין לאישור", tone: "warning" };
+    if (p.report === "submitted") {
+      const partial = p.reportsIn !== undefined && p.reportsIn < p.signedCount;
+      return { label: partial ? `הוגשו ${p.reportsIn} מתוך ${p.signedCount} דוחות` : "דוח ממתין לאישור", tone: "warning" };
+    }
     if (p.report === "returned") return { label: "הדוח הוחזר למורה", tone: "warning" };
     return { label: "ממתין לדוח סיום", tone: "warning" };
   }
@@ -260,6 +265,49 @@ export function fieldSetupProblem(others: (ReportField & { active?: boolean })[]
     if (!stillShows) return `השאלה "${child.label}" מופיעה רק אחרי תשובה בשאלה הזו. עדכנו או הסירו אותה קודם`;
   }
   return null;
+}
+
+/** Where a day's closing report stands, from its teachers' reports and whether the summary was sent. */
+export function dayReportState(statuses: string[], sent: boolean): ReportState {
+  if (sent) return "approved";
+  if (statuses.some((s) => s !== "returned")) return "submitted";
+  return statuses.length > 0 ? "returned" : "none";
+}
+
+/** The label of the answer that is filled in automatically with the teacher's name. */
+export const TEACHER_NAME_LABEL = "שם המורה";
+
+/**
+ * One summary out of the teachers' reports, question by question. An answer all
+ * teachers gave alike appears once; different answers appear one per line with
+ * the teacher's name. A question is internal if any teacher's answer was.
+ */
+export function mergeReports(reports: { teacherName: string; answers: ReportAnswer[] }[]): ReportAnswer[] {
+  if (reports.length === 1) return reports[0].answers;
+  const keyOf = (a: ReportAnswer) => a.fieldId ?? `label:${a.label}`;
+  const order: string[] = [];
+  const byKey = new Map<string, { first: ReportAnswer; entries: { teacherName: string; value: string }[]; internal: boolean }>();
+  for (const r of reports) {
+    for (const a of r.answers) {
+      const k = keyOf(a);
+      let slot = byKey.get(k);
+      if (!slot) {
+        slot = { first: a, entries: [], internal: false };
+        byKey.set(k, slot);
+        order.push(k);
+      }
+      if (a.internal) slot.internal = true;
+      const value = (a.value ?? "").trim();
+      if (value) slot.entries.push({ teacherName: r.teacherName, value });
+    }
+  }
+  return order.map((k) => {
+    const { first, entries, internal } = byKey.get(k)!;
+    const distinct = Array.from(new Set(entries.map((e) => e.value)));
+    const isName = !first.fieldId && first.label === TEACHER_NAME_LABEL;
+    const value = isName ? distinct.join(", ") : distinct.length <= 1 ? (distinct[0] ?? "") : entries.map((e) => `${e.teacherName}: ${e.value}`).join("\n");
+    return { ...(first.fieldId ? { fieldId: first.fieldId } : {}), label: first.label, value, ...(internal ? { internal: true } : {}) };
+  });
 }
 
 /** What the school receives: everything except answers marked internal. */

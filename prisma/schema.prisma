@@ -445,11 +445,17 @@ model FrontalDay {
   noTeacherAlertAt DateTime?
   /// Set when the admin closed a past day: nothing more is expected, it sits in the archive.
   closedAt         DateTime?
+  /// The one summary for the school, [{ label, value, internal }]. Null until the
+  /// admin edits or sends it; until then it is built from the teachers' reports.
+  summaryAnswers   Json?
+  summaryEditedAt  DateTime?
+  /// Set when the summary was approved and emailed to the recipient.
+  summarySentAt    DateTime?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
   signups         FrontalDaySignup[]
-  report          FrontalDayReport?
+  reports         FrontalDayReport[]
   surveyResponses FrontalSurveyResponse[]
 
   @@index([date])
@@ -474,11 +480,11 @@ model FrontalDaySignup {
 /// The closing report for a day: a teacher fills it, the admin approves it, then it is sent to the recipient.
 model FrontalDayReport {
   id                String    @id @default(cuid())
-  dayId             String    @unique
+  dayId             String
   teacherId         String
   /// [{ label, value }] — labels copied from the template at submission so later edits do not change it.
   answers           Json
-  /// "submitted" | "returned" | "approved"
+  /// "submitted" | "returned" ("approved" on rows from when a day had a single report)
   status            String    @default("submitted")
   adminNote         String    @default("")
   submittedAt       DateTime  @default(now())
@@ -486,6 +492,8 @@ model FrontalDayReport {
   sentToRecipientAt DateTime?
 
   day FrontalDay @relation(fields: [dayId], references: [id], onDelete: Cascade)
+
+  @@unique([dayId, teacherId])
 }
 
 /// The closing-report fields, defined by the admin.

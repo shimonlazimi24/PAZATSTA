@@ -6,6 +6,7 @@ import Link from "next/link";
 import { apiJson } from "@/lib/api";
 import { QrCode } from "./QrCode";
 import { ReportFieldInput, type AnswerValue } from "./ReportFieldInput";
+import { WazeLink } from "./WazeLink";
 import { isFieldVisible } from "@/lib/frontal-days";
 
 type Field = { id: string; label: string; kind: string; required: boolean; help?: string; options?: string[]; showIfFieldId?: string | null; showIfValues?: string[] };
@@ -36,7 +37,6 @@ type Day = {
   canWithdraw?: boolean;
   reportFields?: Field[];
   report?: { byMe: boolean; status: string; adminNote: string; answers: { label: string; value: string; fieldId?: string }[] } | null;
-  otherTeacherReported?: boolean;
 };
 
 const dateLabel = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("he-IL", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
@@ -196,7 +196,7 @@ export function TeacherFrontalDay({ id }: { id: string }) {
   const checklist = day.checklist ?? [];
   const report = day.report;
   const closedNoReport = !!day.closed && !report;
-  const canFillReport = dayOfOrAfter && !canceled && !closedNoReport && !day.otherTeacherReported && (!report || report.status === "returned");
+  const canFillReport = dayOfOrAfter && !canceled && !closedNoReport && (!report || report.status === "returned");
 
   return (
     <div className="max-w-2xl space-y-6" dir="rtl">
@@ -226,9 +226,9 @@ export function TeacherFrontalDay({ id }: { id: string }) {
           </dl>
           <div className="flex flex-wrap gap-2">
             {day.wazeUrl && (
-              <a href={day.wazeUrl} target="_blank" rel="noopener noreferrer" className={`${bigLink} bg-[var(--color-primary)] text-white hover:opacity-90`}>
+              <WazeLink address={day.address} href={day.wazeUrl} className={`${bigLink} bg-[var(--color-primary)] text-white hover:opacity-90`}>
                 ניווט בוויז
-              </a>
+              </WazeLink>
             )}
             {day.whatsappUrl && (
               <a href={day.whatsappUrl} target="_blank" rel="noopener noreferrer" className={`${bigLink} border border-[var(--color-border)] bg-white hover:bg-[var(--color-bg-muted)]`}>
@@ -290,10 +290,8 @@ export function TeacherFrontalDay({ id }: { id: string }) {
           <h3 id="rep-h" className="text-base font-semibold">דוח סיום</h3>
           {closedNoReport ? (
             <p className="mt-2 text-[var(--color-text-muted)]">שחר סגר את היום. אין צורך בדוח סיום.</p>
-          ) : day.otherTeacherReported && !report?.byMe ? (
-            <p className="mt-2 text-[var(--color-text-muted)]">מורה אחר כבר הגיש את דוח הסיום של היום.</p>
           ) : report && report.status !== "returned" ? (
-            <p className="mt-2">{report.status === "approved" ? "הדוח אושר ונשלח אל המקום. תודה." : "הדוח הוגש וממתין לאישור של שחר."}</p>
+            <p className="mt-2">{report.status === "approved" ? "הדוח שלך התקבל, וסיכום היום נשלח אל המקום. תודה." : "הדוח שלך הוגש. שחר מאחד את הדוחות של כל המורים לסיכום אחד."}</p>
           ) : canFillReport ? (
             <form onSubmit={submitReport} className="mt-3 space-y-4">
               {report?.status === "returned" && (

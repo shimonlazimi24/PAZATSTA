@@ -26,7 +26,7 @@ export async function GET() {
       orderBy: { date: "asc" },
       include: {
         signups: { select: { teacherId: true, checklistDone: true } },
-        report: { select: { status: true, teacherId: true } },
+        reports: { where: { teacherId: me }, select: { status: true } },
       },
     });
     return NextResponse.json(
@@ -48,7 +48,7 @@ export async function GET() {
           checklistTotal: d.checklist.length,
           checklistDone: mine ? mine.checklistDone.filter((x) => d.checklist.includes(x)).length : 0,
           // A day the admin closed without a report no longer asks the teacher for one.
-          reportStatus: d.report?.status ?? (d.closedAt ? "closed" : "none"),
+          reportStatus: d.reports[0]?.status ?? (d.closedAt || d.summarySentAt ? "closed" : "none"),
         };
       }),
       { headers: { "Cache-Control": "no-store" } }

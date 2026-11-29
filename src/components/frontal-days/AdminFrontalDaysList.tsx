@@ -21,7 +21,7 @@ type Row = {
   past: boolean;
   closed: boolean;
   survey: { count: number; classSize: number | null };
-  report: { status: string; teacherName: string; answers: { label: string; value: string; internal?: boolean }[] } | null;
+  report: { status: string; teacherName: string; answers: { label: string; value: string; internal?: boolean }[]; missing: string[] } | null;
 };
 
 const REPORT_STATE: Record<string, string> = {
@@ -40,6 +40,7 @@ function DaySummary({ row, onClose }: { row: Row; onClose: (id: string) => void 
         סיכום היום
         <span className={`ms-2 font-normal ${row.report || row.closed ? "text-[var(--color-text-muted)]" : "text-amber-800"}`}>
           {row.report ? `${row.report.teacherName} · ${REPORT_STATE[row.report.status] ?? ""}` : row.closed ? "נסגר בלי דוח סיום" : "עוד לא הוגש דוח סיום"}
+          {row.report && row.report.status !== "approved" && row.report.missing.length > 0 && !row.closed ? ` · חסר דוח מ: ${row.report.missing.join(", ")}` : ""}
         </span>
       </summary>
       <p className="mt-2 text-sm text-[var(--color-text)]">

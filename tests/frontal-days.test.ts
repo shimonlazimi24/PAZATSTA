@@ -13,6 +13,8 @@ import {
   unknownPlaceholders,
   wazeUrl,
   answersForRecipient,
+  mergeReports,
+  dayReportState,
 } from "../src/lib/frontal-days";
 
 test("placeholders are filled", () => {
@@ -156,4 +158,30 @@ test("a question is checked as it will be saved", () => {
   // The real form as it stands is fine, and so is rewording a question.
   for (const f of others) assert.equal(fieldSetupProblem(others, f), null);
   assert.equal(fieldSetupProblem(others, { ...teacher, label: "המורה של הכיתה" }), null);
+});
+
+test("mergeReports: one summary from several teachers", () => {
+  const a = [
+    { label: "שם המורה", value: "דנה" },
+    { fieldId: "f1", label: "איך היה?", value: "טוב" },
+    { fieldId: "f2", label: "הערות", value: "כיתה שקטה", internal: true },
+  ];
+  const b = [
+    { label: "שם המורה", value: "יוסי" },
+    { fieldId: "f1", label: "איך היה?", value: "טוב" },
+    { fieldId: "f2", label: "הערות", value: "היו איחורים" },
+  ];
+  assert.deepEqual(mergeReports([{ teacherName: "דנה", answers: a }]), a);
+  const m = mergeReports([{ teacherName: "דנה", answers: a }, { teacherName: "יוסי", answers: b }]);
+  assert.equal(m[0].value, "דנה, יוסי");
+  assert.equal(m[1].value, "טוב");
+  assert.equal(m[2].value, "דנה: כיתה שקטה\nיוסי: היו איחורים");
+  assert.equal(m[2].internal, true);
+});
+
+test("dayReportState", () => {
+  assert.equal(dayReportState([], false), "none");
+  assert.equal(dayReportState(["returned"], false), "returned");
+  assert.equal(dayReportState(["returned", "submitted"], false), "submitted");
+  assert.equal(dayReportState(["submitted"], true), "approved");
 });

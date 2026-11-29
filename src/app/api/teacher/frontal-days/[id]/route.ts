@@ -17,7 +17,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if ("error" in auth) return auth.error;
   const { id } = await params;
   const me = auth.user;
-  const day = await prisma.frontalDay.findUnique({ where: { id }, include: { signups: true, report: true } });
+  const day = await prisma.frontalDay.findUnique({ where: { id }, include: { signups: true, reports: true } });
   if (!day) return NextResponse.json({ error: "היום לא נמצא" }, { status: 404 });
   const mine = day.signups.find((s) => s.teacherId === me.id);
   const today = todayIsraelYYYYMMDD();
@@ -36,13 +36,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     placesLeft: Math.max(0, day.teachersNeeded - day.signups.length),
     mine: !!mine,
     past: date < today,
-    closed: !!day.closedAt,
+    closed: !!day.closedAt || !!day.summarySentAt,
   };
   if (!mine) return NextResponse.json(base, { headers: { "Cache-Control": "no-store" } });
 
   const fields = await prisma.frontalReportField.findMany({ where: { active: true, form: "report" }, orderBy: { sortOrder: "asc" } });
-  const report = day.report;
-  const otherTeacherReported = !!report && report.teacherId !== me.id;
+  // Every teacher files their own report; this is mine.
+  const report = day.reports.find((r) => r.teacherId === me.id);
   return NextResponse.json(
     {
       ...base,
@@ -62,13 +62,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       reportFields: fields.map((f) => ({ id: f.id, label: f.label, kind: f.kind, required: f.required, help: f.help, options: f.options, showIfFieldId: f.showIfFieldId, showIfValues: f.showIfValues })),
       report: report
         ? {
-            byMe: report.teacherId === me.id,
-            status: report.status,
+            byMe: true,
+            status: report.status === "returned" ? "returned" : day.summarySentAt ? "approved" : "submitted",
             adminNote: report.status === "returned" ? report.adminNote : "",
             answers: report.answers,
           }
         : null,
-      otherTeacherReported,
     },
     { headers: { "Cache-Control": "no-store" } }
   );

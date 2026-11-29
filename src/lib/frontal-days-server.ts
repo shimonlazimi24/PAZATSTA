@@ -8,6 +8,7 @@ import {
   wazeUrl,
 } from "@/lib/frontal-days";
 import { hebrewDateLabel } from "@/lib/group-lessons-server";
+import { dayReportState, mergeReports, type ReportAnswer } from "@/lib/frontal-days";
 
 export const FRONTAL_DEFAULTS_KEY = "frontal_defaults";
 
@@ -99,3 +100,43 @@ export const TemplatesInput = z.object({
   reminderTemplate: z.string().trim().min(1, "התזכורת לא יכולה להיות ריקה").max(6000),
   checklist: z.array(z.string().trim().min(1).max(300)).max(40),
 });
+
+type DayReports = {
+  summaryAnswers: unknown;
+  summaryEditedAt: Date | null;
+  summarySentAt: Date | null;
+  signups: { teacherId: string }[];
+  reports: { id: string; teacherId: string; answers: unknown; status: string; adminNote: string; submittedAt: Date }[];
+};
+
+const asAnswers = (v: unknown): ReportAnswer[] => (Array.isArray(v) ? (v as ReportAnswer[]) : []);
+
+/**
+ * The admin's view of a day's closing report: every teacher's own report, who
+ * is still missing, and the one summary for the school. The summary is the
+ * admin's saved wording if there is one, otherwise it is merged from the reports.
+ */
+export function dayReportView(day: DayReports, nameOf: (teacherId: string) => string) {
+  const stored = Array.isArray(day.summaryAnswers) ? (day.summaryAnswers as ReportAnswer[]) : null;
+  if (day.reports.length === 0 && !stored) return null;
+  const usable = day.reports.filter((r) => r.status !== "returned").sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime());
+  const reported = new Set(usable.map((r) => r.teacherId));
+  const editedAt = day.summaryEditedAt;
+  return {
+    status: dayReportState(day.reports.map((r) => r.status), !!day.summarySentAt),
+    teacherName: (usable.length > 0 ? usable : day.reports).map((r) => nameOf(r.teacherId)).join(", "),
+    answers: stored ?? mergeReports(usable.map((r) => ({ teacherName: nameOf(r.teacherId), answers: asAnswers(r.answers) }))),
+    adminNote: day.reports.filter((r) => r.status === "returned").map((r) => r.adminNote).filter(Boolean).join(" · "),
+    sentToRecipientAt: day.summarySentAt,
+    /** The admin saved their own wording. */
+    edited: !!stored,
+    /** A teacher's report came in after the admin saved the wording. */
+    stale: !!stored && !!editedAt && usable.some((r) => r.submittedAt > editedAt),
+    reportsIn: usable.length,
+    missing: day.signups.filter((s) => !reported.has(s.teacherId)).map((s) => nameOf(s.teacherId)),
+    teacherReports: day.reports
+      .slice()
+      .sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime())
+      .map((r) => ({ id: r.id, teacherName: nameOf(r.teacherId), status: r.status, adminNote: r.adminNote, answers: asAnswers(r.answers), submittedAt: r.submittedAt })),
+  };
+}
