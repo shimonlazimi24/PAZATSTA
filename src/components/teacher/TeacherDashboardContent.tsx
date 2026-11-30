@@ -29,13 +29,13 @@ export function TeacherDashboardContent() {
 
       <SwapRequestsBlock />
 
+      <RatingsBlock />
+
       <TeacherAssignmentsBlock />
 
       <section id="teacher-lessons">
         <TeacherHomeLessons />
       </section>
-
-      <RatingsBlock />
     </div>
   );
 }
